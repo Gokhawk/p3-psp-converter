@@ -1,0 +1,10 @@
+bf04e43173c49343bce8284ac4571ef92a61225c 2026-12-15
+Copied from refs/persona4-psp (MIT, notice in LICENSE): tools/psp_vu0.py, port/vu0.h; vu0rt.c takes pieces of port/rwmath.c and port/main.c.
+psp_reasm.py: copied unchanged; P3 constants come from work/hybrid/tools/p4shim (psp_data_census, psp_make_data, psp_xref stand-ins).
+psp_reasm.py P3 change (2026-12-22): WIDE_OK set exempts listed functions from the NOT_32_BIT blanket refusal; the per-instruction rules still apply.
+psp_reasm.py P3 change (2026-12-22): falls_through() accepts a two-word thunk whose jump is word 0 (was refused).
+psp_reasm.py P3 change (2026-12-22): scan_addresses follows a lui hi spilled to the stack (sq/sd/sw) and reloaded (lq/ld/lw); P3 RW 004aa6c0 kept a retail base otherwise.
+2026-12-22: port/audio.c, port/audio.h -> port_p3/ unchanged (SAS sound service); tools/audio_vag_encoder.c -> tools/ unchanged
+(built as a host .so by work/hybrid/tools/audio_prepare.py, itself after tools/psp_audio.py).
+port_p3/p4crash_prx.c, p4crash_import.S, kubridge.S: copied unchanged from persona4-psp port/ (MIT, the crash catcher's
+kernel half and its CFW imports). port/hyb_crash.c is adapted from persona4-psp port/crash.c (MIT).

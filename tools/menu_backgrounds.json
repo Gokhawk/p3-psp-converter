@@ -1,0 +1,18 @@
+{
+ "blue_moon":    {"title": "Blue moon", "made": "moon"},
+ "tartarus":     {"title": "Tartarus", "made": "tartarus", "icon": "tartarus"},
+ "orpheus":      {"title": "Orpheus", "disc": "CAMP/PERSONA/PST_001.TMX", "tint": [40, 90, 150]},
+ "thanatos":     {"title": "Thanatos", "disc": "CAMP/PERSONA/PST_05A.TMX", "tint": [120, 30, 40]},
+ "early_title":  {"title": "Early title screen", "disc": "OPED/I_TITLE01.TMX"},
+ "wires":        {"title": "Hero and wires", "film": "P3CTOP", "picture": 332},
+ "half_moon":    {"title": "Half moon", "film": "P3CTOP", "picture": 451},
+ "red_circles":  {"title": "Red circles", "film": "P3CTOP", "picture": 1211},
+ "aigis":        {"title": "Aigis (Persona 3 opening)", "film": "P3CTOP", "picture": 1379},
+ "silhouettes":  {"title": "Silhouettes", "film": "P3CTOP", "picture": 1575},
+ "red_shadow":   {"title": "Red shadow", "film": "P3CTOP", "picture": 1830},
+ "above_clouds": {"title": "Above the clouds", "film": "P3CTOP", "picture": 1950},
+ "aigis_fes":    {"title": "Aigis (FES opening)", "film": "P3CTOP2", "picture": 24},
+ "red_ribbon":   {"title": "Red ribbon", "film": "P3CTOP2", "picture": 900},
+ "eye":          {"title": "Eye", "film": "P3CTOP2", "picture": 907},
+ "orpheus_fes":  {"title": "Orpheus (FES opening)", "film": "P3CTOP2", "picture": 2199}
+}

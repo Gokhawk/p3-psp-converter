@@ -1,0 +1,24 @@
+# never in this repository: discs, finished programs, converted game data
+*.iso
+*.ISO
+*.cvm
+*.CVM
+*.PBP
+*.elf
+*.p4v
+*.wav
+*.log
+skinpack.*
+hybdata.bin
+hybstr.bin
+p3sprite.bin
+P3FESPSP/
+P3HYB/
+program/
+build_work/
+convert_work/
+convert.json
+windows_python/
+__pycache__/
+*.o
+patches_full.txt

@@ -1,0 +1,11 @@
+{
+ "note": "The one place for the versions of the converted data. convert.py writes them to p3data.ver next to the EBOOT, link.py puts them into the EBOOT (hyb_dataver.h). 'own_check' = the game itself leaves old files of this step alone (keys with a version), so it starts and only logs. Raise a version when old files of that step no longer fit the game or lack something it needs. 'watch' = the sources that decide the format: convert.py --dev-check says when one changed; after a look, --accept.",
+ "steps": {
+  "index":   {"version": 1, "what": "file index",        "need": 1, "watch": ["tools/cvm_index.py"]},
+  "sound":   {"version": 1, "what": "music and sounds",  "need": 0, "watch": ["tools/audio_prepare.py", "third_party/persona4-psp/tools/audio_vag_encoder.c"]},
+  "sprites": {"version": 1, "what": "large pictures",    "need": 0, "watch": ["tools/make_sprites.py", "third_party/persona4-psp/port_p3/clut32.h"]},
+  "staff":   {"version": 1, "what": "staff roll text",   "need": 0, "watch": ["tools/make_staff.py"]},
+  "models":  {"version": 2, "what": "character models",  "need": 0, "own_check": 1, "watch": ["tools/session/skinlist.py", "tools/session/skinall.py", "third_party/persona4-psp/port_p3/skin_disk.h", "third_party/persona4-psp/port_p3/skin_pack.h"]},
+  "movies":  {"version": 2, "what": "movies",            "need": 0, "own_check": 1, "watch": ["tools/make_movies.py"]}
+ }
+}

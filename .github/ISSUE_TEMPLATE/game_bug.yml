@@ -1,0 +1,63 @@
+name: Bug in the game
+description: Something goes wrong while you play
+title: "[Game] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "**Do not attach files of the game** (ISO, EBOOT.PBP, converted data). Logs and your own save are fine."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw and what you expected instead
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where in the game, and what did you do just before it?
+      description: Date in the game, place or Tartarus floor, enemy
+    validations:
+      required: true
+  - type: dropdown
+    id: story
+    attributes:
+      label: Which story?
+      options:
+        - The Journey
+        - The Answer
+        - "Neither (menu, start)"
+    validations:
+      required: true
+  - type: dropdown
+    id: again
+    attributes:
+      label: Does it happen again?
+      options:
+        - Every time
+        - Sometimes
+        - Once so far
+        - Not tried
+    validations:
+      required: true
+  - type: input
+    id: psp
+    attributes:
+      label: PSP model and custom firmware
+      description: For example PSP-3000, 6.61 ARK-4; or the PPSSPP version
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the converter
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Logs, save, photo or video
+      description: "From the P3FESPSP folder: p3fespsp_session.log, p3fespsp_session.prev.log and p3fespsp_crash.txt if it is there. Your save: the folder in PSP/SAVEDATA whose name starts with P3FESPSP. Put them into one ZIP."
+    validations:
+      required: false

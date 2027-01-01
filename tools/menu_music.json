@@ -1,0 +1,23 @@
+{
+ "title_screen": {"title": "Title screen", "disc": "115.ADX", "seconds": 100},
+ "moons_reaching_out": {"title": "When the Moon's Reaching Out Stars", "disc": "25.ADX", "seconds": 76},
+ "want_to_be_close": {"title": "Want to Be Close", "disc": "50.ADX", "seconds": 103},
+ "changing_seasons": {"title": "Changing Seasons", "disc": "51.ADX", "seconds": 102},
+ "iwatodai_dorm": {"title": "Iwatodai Dorm", "disc": "53.ADX", "seconds": 65},
+ "paulownia_mall": {"title": "Paulownia Mall", "disc": "56.ADX", "seconds": 72},
+ "memories_of_the_city": {"title": "Memories of the City", "disc": "80.ADX", "seconds": 152},
+ "memories_of_the_school": {"title": "Memories of the School", "disc": "52.ADX", "seconds": 114},
+ "living_with_determination": {"title": "Living with Determination", "disc": "77.ADX", "seconds": 85},
+ "joy": {"title": "Joy", "disc": "43.ADX", "seconds": 78},
+ "kyoto": {"title": "Kyoto", "disc": "32.ADX", "seconds": 65},
+ "velvet_room": {"title": "Aria of the Soul (Velvet Room)", "disc": "54.ADX", "seconds": 169},
+ "tartarus": {"title": "Tartarus: Thebel", "disc": "01.ADX", "seconds": 53},
+ "mass_destruction": {"title": "Mass Destruction", "disc": "26.ADX", "seconds": 84},
+ "mass_destruction_fes": {"title": "Mass Destruction (The Answer)", "disc": "106.ADX", "seconds": 88},
+ "heartful_cry": {"title": "Heartful Cry", "disc": "113.ADX", "seconds": 119},
+ "master_of_shadow": {"title": "Master of Shadow", "disc": "27.ADX", "seconds": 69},
+ "master_of_tartarus": {"title": "Master of Tartarus", "disc": "31.ADX", "seconds": 109},
+ "unavoidable_battle": {"title": "Unavoidable Battle", "disc": "28.ADX", "seconds": 74},
+ "burn_my_dread_last": {"title": "Burn My Dread: Last Battle", "disc": "29.ADX", "seconds": 98},
+ "battle_for_souls": {"title": "The Battle for Everyone's Souls", "disc": "30.ADX", "seconds": 166}
+}
