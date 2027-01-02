@@ -9,6 +9,7 @@
   python3 tools/convert.py ... --background NAME                 one of them, or a picture file of your own
   python3 tools/convert.py ... --music NAME [--music-start 42]   the menu's music: a name of --musics, a sound file of your own, or none
   python3 tools/convert.py ... --save-screen psp|game            the PSP's own save screen (as made), or the one of the game
+  python3 tools/convert.py ... --screen wide|4x3|stretch         how the game fills the PSP's screen (as made: wide)
 
 Every step stands alone and has a version number (tools/data_versions.json). A second run makes only what is missing or old.
 Saves (mc0/) are never touched. Everything is made from your own disc and stays on this machine: do not share the result.
@@ -31,6 +32,11 @@ DISC = {  # size and md5 of the files the port reads (USA, SLUS-21621)
     'BGM.CVM': (258899968, '4b3b755ca9c976cb44aabe2dc57ae7ec'),
 }
 CVMS = ('DATA.CVM', 'BTL.CVM', 'BGM.CVM')
+# An undub image: the same game with other voices and movies. Its program only differs in the places and sizes of the disc's files.
+PLAIN_PROGRAM = '4072578f0c923f111f6cc77959dbe7de'  # plain_program() of the original
+VOICES = ('.AFS', '.ADX', '.PAC', '.PAK', '.SFD')  # may differ; PAC and PAK also hold battle voices
+OTHER_FILES = 'be6d332e6b57f5c2c44e4776f8f9e04b'  # other_files() of the original
+ORIGINAL = '6007c98676102a7f7ef28664389aa475'  # disc_mark() of the original
 
 
 class Stop(Exception):
@@ -183,6 +189,51 @@ def iso_files(f):
     return out
 
 
+def plain_program(b):
+    """md5 of the program without the sectors and sizes in its file tables (48 bytes a file: sector, 2 bytes, name, size at 0x28)"""
+    b = bytearray(b)
+    for o in range(0x4f0670, 0x578540, 16):
+        name = b[o + 6:o + 0x28].rstrip(b'\0')
+        if name and all(32 < c < 127 for c in name):
+            b[o:o + 4] = b[o + 0x28:o + 0x2c] = bytes(4)
+    return hashlib.md5(b).hexdigest()
+
+
+def disc_mark(f, files):
+    """tells two images apart without reading them whole"""
+    h = hashlib.md5()
+    for n in CVMS:
+        at, size = files[n]
+        h.update(b'%d ' % size)
+        for k in range(64):
+            f.seek(at + size // 64 * k)
+            h.update(f.read(4096))
+    return h.hexdigest()
+
+
+def image_of(iso):
+    """disc_mark of an image, None when it is not usable"""
+    try:
+        files = check_iso(iso)
+        with iso.open('rb') as f:
+            return disc_mark(f, files)
+    except (Stop, OSError):
+        return None
+
+
+def other_files(disc):
+    """md5 over all names in the containers and the contents of everything but voices, music and movies"""
+    import cvm_index as cvm
+    found = {}
+    for n in cvm.CONTAINERS:
+        with (disc / (n + '.CVM')).open('rb') as f:
+            for path, lba, size in list(cvm.walk(f, cvm.CVM_BASE, *cvm.root(f, cvm.CVM_BASE))):
+                if path not in found:
+                    f.seek(cvm.CVM_BASE + lba * SECTOR)
+                    found[path] = '' if path.upper().endswith(VOICES) else hashlib.md5(f.read(size)).hexdigest()
+    return hashlib.md5(''.join(f'{p} {m}\n' for p, m in sorted(found.items())).encode()).hexdigest()
+
+
 def check_iso(iso):
     """The right game and version? Reads 9 MB, not the whole image."""
     if not iso.is_file():
@@ -192,15 +243,18 @@ def check_iso(iso):
         if 'SLUS_216.21' not in files:
             found = next((n for n in files if n[:4] in ('SLUS', 'SLES', 'SLPM', 'SLPS', 'SCUS', 'SCES', 'SLKA')), 'no PS2 program')
             raise Stop(f'Wrong disc: found {found}. The port needs Persona 3 FES, USA (SLUS-21621).')
+        o, s = files['SLUS_216.21']
+        f.seek(o)
+        program = f.read(s)
+        undub = hashlib.md5(program).hexdigest() != DISC['SLUS_216.21'][1] and plain_program(program) == PLAIN_PROGRAM
         for name, (size, md5) in DISC.items():
-            if files.get(name, (0, 0))[1] != size:
+            if name not in files or files[name][1] != size and not undub:
                 raise Stop(f'{name} has {files.get(name, (0, 0))[1]} bytes on this disc, {size} expected: another version or a changed image.')
         if iso.stat().st_size < max(o + s for o, s in (files[n] for n in DISC)):
             raise Stop('The image is cut off: some files lie behind its end.')
-        o, s = files['SLUS_216.21']
-        f.seek(o)
-        if hashlib.md5(f.read(s)).hexdigest() != DISC['SLUS_216.21'][1]:
-            raise Stop('The program on this disc was changed (a patch or mod?). The port needs the original disc.')
+        if not undub and hashlib.md5(program).hexdigest() != DISC['SLUS_216.21'][1]:
+            raise Stop('The program on this disc was changed (a patch or mod?). The port needs the original disc. '
+                       'To control the party members no patch is needed: choose the tactic "Direct Commands" in a battle.')
     return files
 
 
@@ -208,19 +262,29 @@ def unpack(iso, work, anyway):
     """work/disc: the program and the three containers, checked while they are written"""
     disc = work / 'disc'
     done = disc / 'checked.json'
-    if done.exists() and all((disc / n).exists() and (disc / n).stat().st_size == s for n, (s, _) in DISC.items()):
+    old = json.loads(done.read_text()) if done.exists() else {}
+    there = bool(old) and all((disc / n).exists() and (disc / n).stat().st_size == old.get('sizes', {}).get(n, s) for n, (s, _) in DISC.items())
+    if there and not iso:
         return disc
     if not iso:
         raise Stop('This step reads the disc: give --iso GAME.iso')
-    files = check_iso(iso)
+    files, mark = check_iso(iso), image_of(iso)
+    if there and old.get('image', ORIGINAL) == mark:
+        return disc
+    done.unlink(missing_ok=True)
+    if not old or old.get('image', ORIGINAL) != mark:  # what was made from the other image must not be taken for this one
+        for n in ('build', 'sound', 'movies', 'models'):
+            shutil.rmtree(work / n, ignore_errors=True)
+        (work / 'build').mkdir(exist_ok=True)
     disc.mkdir(parents=True, exist_ok=True)
-    need = sum(s for s, _ in DISC.values())
+    need = sum(files[n][1] for n in DISC)
     if shutil.disk_usage(disc).free < need + (1 << 30):
         raise Stop(f'Not enough room in {disc}: about {(need >> 30) + 2} GB needed.')
     say(f'disc: unpacking {need >> 20} MB ...')
+    changed = []
     with iso.open('rb') as f:
-        for name, (size, md5) in DISC.items():
-            h, left = hashlib.md5(), size
+        for name, (_, md5) in DISC.items():
+            h, left = hashlib.md5(), files[name][1]
             f.seek(files[name][0])
             with (disc / (name + '.part')).open('wb') as o:
                 while left:
@@ -229,11 +293,20 @@ def unpack(iso, work, anyway):
                         raise Stop(f'The image ends inside {name}.')
                     h.update(b); o.write(b); left -= len(b)
             if h.hexdigest() != md5:
-                if not anyway:
-                    raise Stop(f'{name} is not the original file: a damaged or modded image. --anyway goes on at your own risk.')
-                say(f'  warning: {name} is not the original file')
+                changed.append(name)
             os.replace(disc / (name + '.part'), disc / name)
-    done.write_text(json.dumps({n: m for n, (_, m) in DISC.items()}))
+    if changed:
+        try:
+            undub = other_files(disc) == OTHER_FILES
+        except (AssertionError, IndexError, struct.error, UnicodeDecodeError):  # no readable file list
+            undub = False
+        if undub:
+            say('  an undub image: other voices or movies, everything else is the original')
+        elif not anyway:
+            raise Stop(f'{", ".join(changed)}: not the original, and more than voices and movies differ. A damaged or modded image. --anyway goes on at your own risk.')
+        else:
+            say(f'  warning: not the original: {", ".join(changed)}')
+    done.write_text(json.dumps({'image': mark, 'sizes': {n: files[n][1] for n in DISC}}))
     return disc
 
 
@@ -261,6 +334,7 @@ class Job:
 
     def listing(self):
         """p3files.txt, the file list the other tools read"""
+        self.disc  # another image than last time empties build/
         if not (self.build / 'p3files.txt').exists():
             self.tool('index', 'cvm_index.py', self.disc)
         return self.build / 'p3files.txt'
@@ -269,6 +343,7 @@ class Job:
 SOURCES = ('port', 'port_debug', 'prof', 'shim', 'third_party', 'tools/p4shim', 'tools/mirror.py', 'tools/census.py', 'tools/prof_flags.py', 'tools/prof_units.txt',
            'tools/link.py', 'tools/fold_switches.py', 'tools/make_data.py', 'tools/layout.py', 'rebase_table.tsv', 'drop_extern.txt', 'auto_protos.txt',
            'protos_bad.txt', 'patches.txt', 'bind_syms.txt', 'p3_fn_starts.txt')  # what the program is made from
+DISC_STAMP = 'disc.txt'  # beside the EBOOT.PBP of build_eboot.py: see program_disc()
 STAMP = 'sources.txt'  # beside the EBOOT.PBP of build_eboot.py: the sum of the sources it was made from
 
 
@@ -294,8 +369,44 @@ def old_program(folder):
 OLD_SAVE = 'oldsave.txt'  # port/hyb_save.c: with this file in the game folder the game's own save window is used
 
 
+# port/hyb_main.c: with one of these files in the game folder the picture is not the wide one
+SCREENS = {'4x3': ('screen_4x3.txt', 'With this file the whole game is shown in 4:3, as on the PS2, with black bars at the sides.\n'),
+           'stretch': ('screen_stretch.txt', "With this file the game's 4:3 picture is stretched over the whole screen of the PSP.\n")}
+
+
+def program_disc(folder):
+    """md5 of the disc's program that an EBOOT.PBP was made from: it only takes the hybdata.bin of the same one"""
+    try:
+        return (folder / DISC_STAMP).read_text(encoding='utf-8').strip()
+    except OSError:
+        return DISC['SLUS_216.21'][1]  # older converters only took the original
+
+
+def iso_program(iso):
+    at, size = check_iso(iso)['SLUS_216.21']
+    with iso.open('rb') as f:
+        f.seek(at)
+        return hashlib.md5(f.read(size)).hexdigest()
+
+
 def save_screen(out):
     return 'game' if (Path(out) / OLD_SAVE).exists() else 'psp'
+
+
+def screen_mode(out):
+    return next((k for k, (name, _) in SCREENS.items() if (Path(out) / name).exists()), 'wide')
+
+
+def set_screen_mode(out, which):
+    if which == screen_mode(out):
+        return
+    for name, _ in SCREENS.values():
+        (Path(out) / name).unlink(missing_ok=True)
+    if which in SCREENS:
+        Path(out).mkdir(parents=True, exist_ok=True)
+        (Path(out) / SCREENS[which][0]).write_text(SCREENS[which][1], encoding='utf-8')
+    say(f'The picture is now: {which}. On the memory card: delete screen_4x3.txt and screen_stretch.txt in the game folder'
+        + (f', then copy {SCREENS[which][0]} into it.' if which in SCREENS else '.'))
 
 
 def set_save_screen(out, which):
@@ -381,6 +492,8 @@ def step_program(j):
     if not src or not (src / 'EBOOT.PBP').exists():
         raise Stop('--program FOLDER with EBOOT.PBP is needed for this step.')
     disc = j.disc  # a wrong or missing disc stops here, not in the try below
+    if program_disc(src) != hashlib.md5((disc / 'SLUS_216.21').read_bytes()).hexdigest():
+        raise Stop('The program was built from another disc image and does not fit this one. Build it again: tools/build_eboot.py, or "Build the program" in the window.')
     if old_program(src):
         say('  note: this program was built by another version of the converter; tools/build_eboot.py makes the current one')
     new, j.menu, j.music = j.work / 'menu', None, ''
@@ -422,6 +535,9 @@ def step_disc(j):
         if not j.a.iso:
             raise Stop('--pc puts the image next to the program: give --iso GAME.iso')
         check_iso(j.a.iso)
+        more = [p.name for p in j.out.glob('*.[iI][sS][oO]') if p.name != j.a.iso.name]
+        if more:
+            raise Stop(f'{j.out} holds another disc image, and the game would not know which one to read. Move it away first: {", ".join(more)}')
         place(j.a.iso.resolve(), j.out / j.a.iso.name)
         return [j.a.iso.name]
     for n in CVMS:
@@ -457,6 +573,7 @@ def step_sprites(j):
 
 
 def step_staff(j):
+    j.disc  # another image than last time empties build/
     t = j.build / 'staff'
     t.mkdir(exist_ok=True)
     j.tool('staff', 'make_staff.py', j.disc, t)
@@ -607,6 +724,9 @@ def save_state(out, state):
     os.replace(tmp, out / 'p3data.ver')
 
 
+OTHER_DISC = 'built from another disc image'
+
+
 def fresh(step, state, out, a):
     """'' when the step's files are there and current, else the reason to make them"""
     s = state.get(step)
@@ -620,11 +740,15 @@ def fresh(step, state, out, a):
             return f'{name} is gone'
         if p.stat().st_size != size and not name.startswith('skinpack.'):  # the game adds to that one
             return f'{name} has another size'
+    if step != 'program' and getattr(a, 'image', None) and s.get('image', ORIGINAL) != a.image:
+        return 'made from another disc image'
     if step == 'disc' and not getattr(a, 'pc', True) and not any(n.startswith('disc/') for n in s['files']):
         return 'made for PPSSPP, a memory card needs disc/'
     if step == 'data' and s.get('source') != source_of('data'):
         return 'the tools changed'
     if step == 'program' and a.program and (a.program / 'EBOOT.PBP').exists():
+        if getattr(a, 'elf', None) and program_disc(a.program) != a.elf:
+            return OTHER_DISC
         if hashlib.md5((a.program / 'EBOOT.PBP').read_bytes()).hexdigest() != s.get('source'):
             return 'another build'
     if step == 'program' and a.program:
@@ -636,6 +760,8 @@ def fresh(step, state, out, a):
         return 'other music chosen'
     if step == 'program' and getattr(a, 'save_screen', None) and a.save_screen != save_screen(out):
         return 'another save screen chosen'
+    if step == 'program' and getattr(a, 'screen', None) and a.screen != screen_mode(out):
+        return 'another picture size chosen'
     return ''
 
 
@@ -691,6 +817,7 @@ def main():
     ap.add_argument('--musics', action='store_true', help='only list the music to choose from')
     ap.add_argument('--listen', action='store_true', help='only write the chosen music as menu/listen.wav into the folder for temporary files')
     ap.add_argument('--save-screen', choices=('psp', 'game'), help="the PSP's own save screen or the game's window; without it the last choice stays (at first: psp)")
+    ap.add_argument('--screen', choices=('wide', '4x3', 'stretch'), help='wide: the 3D view fills the screen, text and menus keep their shape; 4x3: as on the PS2, with black bars; stretch: the 4:3 picture over the whole screen; without it the last choice stays (at first: wide)')
     ap.add_argument('--backgrounds', action='store_true', help='only make the backgrounds to choose from, and list them')
     ap.add_argument('--jobs', type=int, default=max(1, min(8, (os.cpu_count() or 2) // 2)))
     ap.add_argument('--anyway', action='store_true', help='accept a disc image with changed files')
@@ -757,6 +884,7 @@ def main():
         return 0
     if a.iso:
         check_iso(a.iso)  # before anything is written
+        a.image, a.elf = image_of(a.iso), iso_program(a.iso)
     out, work = a.out.resolve(), a.work.resolve()
     if work == out or work in out.parents:
         raise Stop(f'The game folder must not be the folder for temporary files or lie in it: {work}')
@@ -764,6 +892,8 @@ def main():
     state, left = load_state(j.out), []
     if a.save_screen:
         set_save_screen(j.out, a.save_screen)
+    if a.screen:
+        set_screen_mode(j.out, a.screen)
     j.state = state
     for s in steps:
         why = 'asked for' if a.force else fresh(s, state, j.out, a)
@@ -784,6 +914,9 @@ def main():
         before = state.get(s, {})
         state[s] = {'version': wanted().get(s, 1), 'files': {n: (j.out / n).stat().st_size for n in files}}
         state[s]['new'] = [*before.get('new', ()), *files, *(['p3data.ver'] if before.get('version') != state[s]['version'] else [])]  # to_card
+        if s != 'program':
+            known = j.work / 'disc' / 'checked.json'
+            state[s]['image'] = getattr(a, 'image', None) or (json.loads(known.read_text()) if known.exists() else {}).get('image', ORIGINAL)
         if s == 'data':
             state[s]['source'] = source_of('data')
         if s == 'program':

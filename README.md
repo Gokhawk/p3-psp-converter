@@ -17,8 +17,11 @@ This repository and its downloads contain **no game data** and no finished game.
 - **Bugs:** This is a huge game. The Journey was played on a real PSP and a small group of testers helped, but you should still expect some bugs.
 - **The Answer is untested:** It is included, but nobody has tested it on a PSP yet. Please treat it as experimental and report what you find.
 - **Performance:** Many areas, some Tartarus floors and many battles reach 30 FPS, but there are still drops, for example in some cutscenes and for a short time after changing floors. The graphics were not cut back to hide them.
-- **Disc version:** Only the USA version (SLUS-21621) works. The converter stops with a "Wrong disc" message if you try another one. Patched or modded disc images do not work either.
+- **Disc version:** Only the USA version (SLUS-21621) works. The converter stops with a "Wrong disc" message if you try another one. Modded disc images do not work, with one exception: undub images, see the next point.
+- **Japanese voices:** If you have made an undub image (`.iso`) from your own USA disc, choose it as the disc image and you get the Japanese voices. Only voices, music and movies may differ from the original disc. Nothing for this is included here, so please don't ask for it.
 - **Saves:** The game uses the PSP's own save screen by default. If you prefer the original PS2 save screen, you can switch to it with one tick box in the converter. With the PS2 save screen, your saves are inside the game folder (`mc0`), so back it up before you delete or replace the folder.
+- **Picture:** The 3D view fills the PSP's wide screen, and text and portraits keep their shape. Menus and shops fill the screen too, without black sides; their panels are a little wider than on the PS2. Films are stretched over the whole screen. In the converter you can also choose 4:3 with black bars, or the stretched picture of the first version.
+- **Controlling your party:** In a battle, open "Tactics" and give a party member the tactic "Direct Commands". From then on you choose each of their actions yourself. Any other tactic gives control back to them. **Turn on "Tactics Memory" in the game's Config menu** if you want to keep this after the battle. When it is off, the game sets everyone back to "Act Freely" after each battle. This is built in, so a modded disc image is not needed.
 - **Your own XMB look:** Choose from 16 backgrounds and 21 songs, all made from your own disc image, or use your own picture and music.
 
 ## What you need
@@ -46,7 +49,7 @@ The whole process takes about 13 minutes on a fast computer, and longer on a slo
 2. Start `P3-Converter.exe` and leave it in that folder. If Windows shows a warning, that is because the file is not signed: click "More info", then "Run anyway". The source code of the EXE is in the ZIP. You can also use `start_windows.bat` instead.
 3. The first start downloads a portable Python. Nothing is installed on your system.
 4. Under "Disc image (.iso)", choose your ISO. Under "Game folder to make", choose an empty folder named `P3FESPSP`. You can leave the other two fields empty.
-5. Optional: choose your XMB background and music with "Background ..." and "Music ...", and choose the save screen with the tick box.
+5. Optional: choose your XMB background and music with "Background ..." and "Music ...", choose the save screen with the tick box, and choose how the picture fills the screen.
 6. Press "Make what is missing" and wait until it finishes. Near the end, several PPSSPP windows open for about a minute and close by themselves. Leave them open.
 
 ## Linux
@@ -57,7 +60,7 @@ The whole process takes about 13 minutes on a fast computer, and longer on a slo
 2. Unpack the ZIP and open a terminal in the `p3-psp-convert` folder.
 3. Start the converter: `python3 tools/convert_gui.py`
 4. Choose your ISO and an empty folder named `P3FESPSP`. You can leave the other two fields empty.
-5. Optional: choose your XMB background, music and save screen.
+5. Optional: choose your XMB background, music, save screen and picture.
 6. Press "Make what is missing" and wait until it finishes.
 
 If `PPSSPPHeadless` is installed, the converter also prepares the character models in advance. Without it, the game prepares each model the first time it appears. If you prefer the terminal, the commands are in [docs/CONVERTER.md](docs/CONVERTER.md).
@@ -78,6 +81,7 @@ Open an [issue](../../issues/new/choose); the form asks for what is needed. **Ne
 - [persona4-psp](https://github.com/dreikk91/persona4-psp) (MIT): renderer, sound, movie player and movie format, with fixes from its fork [persona4-portable](https://github.com/MeMeNT0xMoRii/persona4-portable)
 - [p3fes-decomp](https://github.com/Megami-Decomps/p3fes-decomp) (CC0): the game's source code, downloaded by the converter
 - [atracdenc](https://github.com/dcherednik/atracdenc) by Daniil Cherednik (LGPL 2.1): encoder for the menu music, downloaded by the converter
+- [Direct Commands](https://gamebanana.com/mods/426860) by Alexankitty, teolicht and TGE: the PS2 mod that our party control follows. Ours is written anew for the port; no code of the mod is included.
 - PS2RC by SandstoneDev: this port began as one made with it, and its analysis found the function addresses. No code of PS2RC is included. `tools/psmf.py` is our own code; the PSMF layout was worked out from files made by PS2RC's muxer and from its documentation.
 
 ```

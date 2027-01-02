@@ -31,7 +31,12 @@
 #define R8(a) (*(volatile unsigned char *)((a) + HYB_K))
 #define G32(off) (*(volatile int *)(HYB_GP + (off)))
 
-#define SCREEN_W 480
+#define DISPLAY_W 480
+/* The game's picture on the display: all of it, or (screen_4x3.txt) 360 columns in the middle. 60 pixels = 240 bytes: the GE
+   takes texture addresses in steps of 16 bytes. */
+static int screen_w = DISPLAY_W, screen_x;
+static int screen_fixed;      /* the fixed widescreen picture: im2d.h hud_place */
+#define SCREEN_W screen_w
 #define SCREEN_H 272
 #define STRIDE 512
 
@@ -983,6 +988,7 @@ static unsigned sector_boxed, sector_changed, sl_twins; /* P3: func_00499b90, st
 int p4_sector_box = 1; /* 0: sectors without a sphere, as before */
 static int vertex_used, atomics_drawn, atomics_skipped, sectors_drawn, skinned_drawn, pipeline_other, frustum_tests, frustum_out;
 
+static void target_reset(void);
 /* rwDEVICESYSTEMOPEN */
 int func_004e01b0(void)
 {
@@ -1009,16 +1015,21 @@ int func_004e01b0(void)
         }
         list = list_store[0];
     }
+    extern int hyb_screen;
+    screen_fixed = hyb_screen == 0;
+    if (hyb_screen == 1)
+        screen_w = 360, screen_x = 60;
+    target_reset();
     p4_quiet = 1;
     sceGuInit();
     sceGuStart(GU_DIRECT, list);
     list_to_cached();
     sceGuDrawBuffer(GU_PSM_8888, (void *)0, STRIDE);
-    sceGuDispBuffer(SCREEN_W, SCREEN_H, (void *)(STRIDE * SCREEN_H * 4), STRIDE);
+    sceGuDispBuffer(DISPLAY_W, SCREEN_H, (void *)(STRIDE * SCREEN_H * 4), STRIDE);
     sceGuDepthBuffer((void *)(2 * STRIDE * SCREEN_H * 4), STRIDE);
-    sceGuOffset(2048 - SCREEN_W / 2, 2048 - SCREEN_H / 2);
+    sceGuOffset(2048 - SCREEN_W / 2 - screen_x, 2048 - SCREEN_H / 2);
     sceGuViewport(2048, 2048, SCREEN_W, SCREEN_H);
-    sceGuScissor(0, 0, SCREEN_W, SCREEN_H);
+    sceGuScissor(screen_x, 0, SCREEN_W, SCREEN_H);
     sceGuEnable(GU_SCISSOR_TEST);
     sceGuDepthRange(65535, 0);
     sceGuFrontFace(GU_CW);
@@ -1574,8 +1585,8 @@ static unsigned rtt_passes, rtt_clears, rtt_atomics, rtt_2d, rtt_sampled; /* per
 int p4_rtt_census = 0; /* b401: the geometries drawn into camera textures, logged with the rtt line */
 enum { RTT_CENSUS = 32 };
 static struct { const void *g; unsigned calls; int verts, skinned, w, h; } *rtt_census; /* heap since b625: .bss is full */
-static int target_w = SCREEN_W, target_h = SCREEN_H;
-static float target_sx = SCREEN_W / 640.0f, target_sy = SCREEN_H / 448.0f; /* game 2D coordinates to target pixels */
+static int target_w = DISPLAY_W, target_h = SCREEN_H, target_x; /* target_x: its first column */
+static float target_sx = DISPLAY_W / 640.0f, target_sy = SCREEN_H / 448.0f; /* game 2D coordinates to target pixels */
 
 static RttSlot *rtt_find(const Raster *r)
 {
@@ -1741,6 +1752,10 @@ int p4_shadow_reuse_cam(void *camera)
     return shadow_cam[i].reuse;
 }
 void p4_shadow_keep_fade(void) { shadow_keep_fade = 1; }
+static void target_reset(void)
+{
+    target_w = SCREEN_W, target_x = screen_x, target_sx = SCREEN_W / 640.0f;
+}
 /* Point the GE at a camera texture (s) or back at the screen (0). Needs an open list. */
 static void rtt_bind_target(RttSlot *s)
 {
@@ -1756,6 +1771,7 @@ static void rtt_bind_target(RttSlot *s)
         s->fade = 0; /* b332: set again if this pass draws a shadow fade */
     rtt_passes += s != 0;
     target_w = s ? s->w : SCREEN_W;
+    target_x = s ? 0 : screen_x;
     target_h = s ? s->h : SCREEN_H;
     target_sx = s ? (float)s->w / s->raster->width : SCREEN_W / 640.0f;
     target_sy = s ? (float)s->h / s->raster->height : SCREEN_H / 448.0f;
@@ -1763,9 +1779,9 @@ static void rtt_bind_target(RttSlot *s)
         sceGuDrawBufferList(s->psm, (void *)s->offset, s->w);
     else
         sceGuDrawBufferList(GU_PSM_8888, draw_buffer, STRIDE);
-    sceGuOffset(2048 - target_w / 2, 2048 - target_h / 2);
+    sceGuOffset(2048 - target_w / 2 - target_x, 2048 - target_h / 2);
     sceGuViewport(2048, 2048, target_w, target_h);
-    sceGuScissor(0, 0, target_w, target_h);
+    sceGuScissor(target_x, 0, target_w, target_h);
 }
 
 /* b586 memory audit: every raster with pixels (memstat builds only: MEMSTAT file), for the memaudit textures line */
@@ -1995,8 +2011,8 @@ static void fill_target(unsigned colour, unsigned short depth)
     ClearVertex *v = sceGuGetMemory(count * sizeof *v);
     for (int i = 0; i < count / 2; i++) {
         int x1 = (i + 1) * width < target_w ? (i + 1) * width : target_w;
-        v[2 * i] = (ClearVertex){ colour, i * width, 0, depth, 0 };
-        v[2 * i + 1] = (ClearVertex){ colour, x1, target_h, depth, 0 };
+        v[2 * i] = (ClearVertex){ colour, target_x + i * width, 0, depth, 0 };
+        v[2 * i + 1] = (ClearVertex){ colour, target_x + x1, target_h, depth, 0 };
     }
     sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, count, 0, v);
 }
@@ -2942,7 +2958,7 @@ static void gu_dirty_body(int flush)
     if (flush)
         stall_flush(), ui_epoch++;
     if (exp_scissor_on) {
-        sceGuScissor(0, 0, SCREEN_W, SCREEN_H);
+        sceGuScissor(screen_x, 0, SCREEN_W, SCREEN_H);
         exp_scissor_on = 0;
     }
     if (gu_mesh_mode && gs.alpha_known && (gs.alpha_func != GU_GREATER || gs.alpha_ref != 8))
@@ -5441,6 +5457,37 @@ static void rt2d_normal(const PathNode *p, float *nx, float *ny)
     if ((x.u & 0x7fffffff) < 0x40800000 && (y.u & 0x7fffffff) < 0x40800000)
         *nx = x.f, *ny = y.f;
 }
+/* The fixed widescreen picture: an event's picture in a frame (koma: the caller's face on the radio) keeps its
+   shape as the 2D does (im2d.h hud_place). Its curves are 3D draws, so the viewport narrows them. The pivot comes from the
+   picture's first curve and stays while it is shown: all its parts move together. Battle cut-ins
+   (the same task without the koma manager above it) fill the width and stay. */
+static int rt2d_narrow(const PathNode *node, int n)
+{
+    static struct { const KwlnTask *task; unsigned frame; float pivot; } shown[4];
+    static int next;
+    extern KwlnTask *kwlnTaskGetUpdating(void);
+    const KwlnTask *t = kwlnTaskGetUpdating();
+    if (!screen_fixed || rtt_target || !t || strcmp(t->name, "H_CutInDraw"))
+        return 0;
+    const KwlnTask *up = t;
+    while (up && strcmp(up->name, "koma_Manager"))
+        up = *(const KwlnTask *const *)((const char *)up + 0x4c); /* parent */
+    if (!up)
+        return 0;
+    int i = 0;
+    while (i < 4 && (shown[i].task != t || cache_frame - shown[i].frame > 4))
+        i++;
+    if (i == 4) {
+        float x0 = node[0].x, x1 = x0;
+        for (int k = 1; k < n; k++)
+            x0 = node[k].x < x0 ? node[k].x : x0, x1 = node[k].x > x1 ? node[k].x : x1;
+        i = next++ & 3;
+        shown[i].task = t, shown[i].pivot = (x0 + x1) / 2 < 213 ? 0 : (x0 + x1) / 2 > 427 ? 640 : 320;
+    }
+    shown[i].frame = cache_frame;
+    sceGuViewport(2048 + (int)((shown[i].pivot - 320) * (1 - HUD_NARROW) * DISPLAY_W / 640), 2048, (int)(DISPLAY_W * HUD_NARROW), SCREEN_H);
+    return 1;
+}
 static void rt2d_draw(int fill)
 {
     const PathNode *node = (const PathNode *)R32(0x95ef98), *last = (const PathNode *)R32(0x95ef9c);
@@ -5487,8 +5534,11 @@ static void rt2d_draw(int fill)
     draw_prelit = 0, draw_alpha_known = 0, draw_material_alpha = 255;
     st_enable(GU_CULL_FACE, 0); /* either winding */
     draw_site = DS_IM3D;
+    int narrow = rt2d_narrow(node, n);
     draw_tested(GU_TRIANGLE_STRIP, VT_3D & ~GU_INDEX_BITS, count, 0, out);
     draw_site = DS_OTHER;
+    if (narrow)
+        sceGuViewport(2048, 2048, SCREEN_W, SCREEN_H);
     im3d_draws++;
     im3d_vertices += count;
 }

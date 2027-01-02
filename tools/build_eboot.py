@@ -14,7 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
-from convert import DISC, STAMP, Stop, check_iso, disk_problem, download, only_one, say, sources_sum  # noqa: E402
+from convert import DISC, DISC_STAMP, iso_program, STAMP, Stop, check_iso, disk_problem, download, only_one, say, sources_sum  # noqa: E402
 from hostos import EXE, PYTHON, WINDOWS  # noqa: E402
 
 COMPILER = ('https://github.com/pspdev/pspdev/releases/download/v20261203/pspdev-ubuntu-latest-x86_64.tar.gz',
@@ -134,8 +134,8 @@ def decomp(a, work):
 
 def program_of(a, work):
     """disc/SLUS_216.21, the only file of the disc a build needs"""
-    to, (size, md5) = work / 'disc' / 'SLUS_216.21', DISC['SLUS_216.21']
-    if to.exists() and hashlib.md5(to.read_bytes()).hexdigest() == md5:
+    to, (_, md5) = work / 'disc' / 'SLUS_216.21', DISC['SLUS_216.21']
+    if to.exists() and hashlib.md5(to.read_bytes()).hexdigest() == (iso_program(a.iso) if a.iso else md5):
         return
     if not a.iso:
         raise Stop('--iso GAME.iso is needed')
@@ -199,6 +199,7 @@ def main():
         out = a.out / 'test_program' if more else a.out
         out.mkdir(parents=True, exist_ok=True)
         (out / STAMP).unlink(missing_ok=True)
+        (out / DISC_STAMP).write_text(hashlib.md5((work / 'disc' / 'SLUS_216.21').read_bytes()).hexdigest() + '\n', encoding='utf-8')
         for n in ('EBOOT.PBP', 'hybdata.bin', 'hybstr.bin', 'hyb.elf'):
             shutil.copy2(h / 'build' / n, out / (n + '.part'))
             os.replace(out / (n + '.part'), out / n)

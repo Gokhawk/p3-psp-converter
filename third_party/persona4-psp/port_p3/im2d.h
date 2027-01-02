@@ -28,11 +28,14 @@ int p4_feedback_front = 1;
 static void *shown_buffer(void) { return (void *)(0x04000000 | (unsigned)(draw_buffer ? (void *)0 : (void *)(STRIDE * SCREEN_H * 4))); }
 static void *feedback_source(void) { return p4_feedback_front ? shown_buffer() : (void *)((unsigned)draw_buffer | 0x04000000); }
 
+/* where the game's picture starts in a frame buffer */
+static void *picture(void *buffer) { return (char *)buffer + screen_x * 4; }
+
 static void capture_feedback(void)
 {
     gu_dirty(); /* raw sceGu below: the mesh state cache no longer holds */
     sceGuCopyImage(GU_PSM_8888, 0, 0, SCREEN_W, SCREEN_H, STRIDE,
-                   feedback_source(), 0, 0, 512, feedback_pixels);
+                   picture(feedback_source()), 0, 0, 512, feedback_pixels);
     sceGuTexSync();
     /* GS region-clamp stops at 639/447; extend those edge pixels to the GE texture's power-of-two boundary. */
     for (int x = SCREEN_W; x < 512;) {
@@ -57,14 +60,15 @@ static void capture_feedback(void)
 /* Half-size screen copy in free VRAM past the depth buffer (0x154000..0x194000). The dream's ~90 fog puffs each sample
    the screen copy: from a 1 MB RAM texture that cost ~50 ms of GE per frame. The puffs are soft, a quarter of the texels
    from VRAM keeps the look. */
-enum { HALF_W = SCREEN_W / 2, HALF_H = SCREEN_H / 2, HALF_VRAM = 2 * STRIDE * SCREEN_H * 4 + STRIDE * SCREEN_H * 2 };
+#define HALF_W (SCREEN_W / 2)
+enum { HALF_H = SCREEN_H / 2, HALF_VRAM = 2 * STRIDE * SCREEN_H * 4 + STRIDE * SCREEN_H * 2 };
 /* 0: full-size copy in RAM, as b60; 1: full-size copy in VRAM (same pixels); 2: half size in VRAM */
 int p4_feedback_half = 1;
 
 static void capture_feedback_vram(void)
 {
     gu_dirty(); /* raw sceGu below: the mesh state cache no longer holds */
-    void *dst = (void *)(0x04000000 + HALF_VRAM), *src = feedback_source();
+    void *dst = (void *)(0x04000000 + HALF_VRAM), *src = picture(feedback_source());
     sceGuCopyImage(GU_PSM_8888, 0, 0, SCREEN_W, SCREEN_H, STRIDE, src, 0, 0, STRIDE, dst);
     sceGuTexSync();
     /* one column and one row past the picture repeat its edge, for bilinear reads at the border */
@@ -94,7 +98,7 @@ static void capture_feedback_half(void)
     sceGuScissor(0, 0, 256, 256);
     sceGuEnable(GU_TEXTURE_2D);
     sceGuTexMode(GU_PSM_8888, 0, 0, 0);
-    sceGuTexImage(0, 512, 512, STRIDE, feedback_source());
+    sceGuTexImage(0, 512, 512, STRIDE, picture(feedback_source()));
     sceGuTexFunc(GU_TFX_REPLACE, GU_TCC_RGBA);
     sceGuTexFilter(GU_LINEAR, GU_LINEAR);
     sceGuTexWrap(GU_CLAMP, GU_CLAMP);
@@ -113,7 +117,7 @@ static void capture_feedback_half(void)
     v[n + 3] = (V){ SCREEN_W, SCREEN_H - 1.0f, 256, HALF_H + 8, 0 };
     sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_VERTEX_32BITF | GU_TRANSFORM_2D, n + 4, 0, v);
     sceGuDrawBufferList(GU_PSM_8888, draw_buffer, STRIDE);
-    sceGuScissor(0, 0, SCREEN_W, SCREEN_H);
+    sceGuScissor(screen_x, 0, SCREEN_W, SCREEN_H);
     for (unsigned i = 0; i < sizeof states / sizeof *states; i++)
         if (was[i])
             sceGuEnable(states[i]);
@@ -338,7 +342,7 @@ static void bind_raster_body(Raster *r, int wrap)
             int filter = render_state[RS_TEXTURE_FILTER] == RW_FILTER_NEAREST ? GU_NEAREST : GU_LINEAR;
             sceGuEnable(GU_TEXTURE_2D);
             sceGuTexMode(GU_PSM_8888, 0, 0, 0);
-            sceGuTexImage(0, 512, 512, STRIDE, shown);
+            sceGuTexImage(0, 512, 512, STRIDE, picture(shown));
             sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGB);
             sceGuTexFilter(filter, filter);
             tex_wrap(wrap);
@@ -598,7 +602,7 @@ static void keep_previous_copy(void)
     frame_colour_pending = 0;
     gu_dirty();
     void *shown = (void *)(0x04000000 | (unsigned)(draw_buffer ? (void *)0 : (void *)(STRIDE * SCREEN_H * 4)));
-    sceGuCopyImage(GU_PSM_8888, 0, 0, SCREEN_W, SCREEN_H, STRIDE, shown, 0, 0, STRIDE, (void *)(0x04000000 | (unsigned)draw_buffer));
+    sceGuCopyImage(GU_PSM_8888, 0, 0, SCREEN_W, SCREEN_H, STRIDE, picture(shown), 0, 0, STRIDE, picture((void *)(0x04000000 | (unsigned)draw_buffer)));
     sceGuTexSync();
     keep_previous_copies++;
 }
@@ -619,6 +623,17 @@ P4_HOT static void begin_frame(void)
            recorded again before (PSP test 72: GE 33 -> 52 ms, CPU 35 -> 47 ms for about 100 pictures) */
         *gu_list->current++ = 0xC8000000u | (unsigned)(p4_mip_bias & 0xff) << 16 | GU_TEXTURE_AUTO;
         sceGuDrawBufferList(GU_PSM_8888, draw_buffer, STRIDE); /* buffers alternate here, not through sceGuSwapBuffers */
+        if (screen_x) { /* the bars: films and the save screen use the whole display */
+            typedef struct { unsigned colour; short x, y, z, pad; } BarVertex;
+            BarVertex *v = sceGuGetMemory(4 * sizeof *v);
+            v[0] = (BarVertex){ 0, 0, 0, 0, 0 }, v[1] = (BarVertex){ 0, screen_x, SCREEN_H, 0, 0 };
+            v[2] = (BarVertex){ 0, screen_x + SCREEN_W, 0, 0, 0 }, v[3] = (BarVertex){ 0, DISPLAY_W, SCREEN_H, 0, 0 };
+            sceGuScissor(0, 0, DISPLAY_W, SCREEN_H);
+            sceGuSendCommandi(211, GU_COLOR_BUFFER_BIT << 8 | 1);
+            sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 4, 0, v);
+            sceGuSendCommandi(211, 0);
+            sceGuScissor(screen_x, 0, SCREEN_W, SCREEN_H);
+        }
         if (rtt_restore) {
             rtt_restore = 0;
             sceGuTexFlush(); /* rtt_bind_target flushes only when leaving a live target; this one was cleared at destroy */
@@ -652,8 +667,8 @@ static void fps_draw(void)
     typedef struct { unsigned colour; short x, y, z, pad; } FpsVertex;
     const int format = GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D;
     FpsVertex *vertices = sceGuGetMemory((1 + 5 * 15) * 2 * sizeof *vertices);
-    vertices[0] = (FpsVertex){0xff202020, FIRST_X, FIRST_Y, 0, 0};
-    vertices[1] = (FpsVertex){0xff202020, FIRST_X + 44, FIRST_Y + 12, 0, 0};
+    vertices[0] = (FpsVertex){0xff202020, screen_x + FIRST_X, FIRST_Y, 0, 0};
+    vertices[1] = (FpsVertex){0xff202020, screen_x + FIRST_X + 44, FIRST_Y + 12, 0, 0};
     unsigned count = 2;
     for (unsigned i = 0; i < 5; i++) {
         if (i == 1 && !glyph[i]) continue;
@@ -661,7 +676,7 @@ static void fps_draw(void)
         for (int row = 0; row < 5; row++)
             for (int col = 0; col < 3; col++) {
                 if (!(bits & (1u << (14 - row * 3 - col)))) continue;
-                int x = FIRST_X + 2 + i * 8 + col * 2;
+                int x = screen_x + FIRST_X + 2 + i * 8 + col * 2;
                 int y = FIRST_Y + 1 + row * 2;
                 vertices[count++] = (FpsVertex){0xffffffff, x, y, 0, 0};
                 vertices[count++] = (FpsVertex){0xffffffff, x + 2, y + 2, 0, 0};
@@ -676,8 +691,124 @@ static void fps_draw(void)
     sceGuDisable(GU_CLIP_PLANES);
     sceGuDepthMask(GU_TRUE);
     sceGuPixelMask(0xff000000);
-    sceGuScissor(0, 0, SCREEN_W, SCREEN_H);
+    sceGuScissor(screen_x, 0, SCREEN_W, SCREEN_H);
     sceGuDrawArray(GU_SPRITES, format, count, 0, vertices);
+}
+
+/* The fixed widescreen picture (port/hyb_main.c hyb_screen): the 3D view shows more at both sides; the game's 2D, made for 4:3,
+   keeps its shape. Each 2D draw is narrowed towards a fixed point of the game's 640 columns, its pivot: 0 keeps it at the left
+   edge, 640 at the right edge, 320 in the middle; HUD_OWN is the draw's own middle, for marks on things of the 3D view; HUD_SIDE
+   the nearer edge, for portraits, whose pictures are cut off there. HUD_PAGE: a full-screen menu or shop. Its panels fill the
+   whole width, and only what shows a stretch is narrowed in its place: each line of text from its first letter, a portrait to its middle.
+   HUD_CARD: each card to its middle; the lines of text, much wider than high, stay. */
+enum { HUD_TASK = -1, HUD_OWN = -2, HUD_PAGE = -3, HUD_SIDE = -4, HUD_CARD = -5 };
+#define HUD_NARROW 0.75f /* 360 of 480 columns, as the 4:3 mode */
+static float ui_sx = DISPLAY_W / 640.0f, ui_x;
+static float ui_su = 1, ui_u; /* a copy of the picture that is narrowed reads what is where it goes */
+static float hud_pivot = HUD_TASK;
+static float text_pivot = HUD_TASK;
+void hyb_text_line(float x) { text_pivot = x; } /* _frFont.c: the line of text being drawn starts here; HUD_TASK: none */
+void hyb_hud_pivot(float x) { hud_pivot = x; } /* battle code: where the next draws belong; HUD_TASK: by the task's name */
+void hyb_hud_mark(const void *quad) { const Vertex2D *v = quad; hud_pivot = (v[0].x + v[2].x) / 2; } /* ... around this quad */
+static float task_pivot(void)
+{
+    static const struct { const char *name; short pivot; } place[] = {
+        { "H_DayParts", 640 }, { "GojituDayParts", 640 }, { "h_party_p", 640 }, { "NOW LOAD", 640 }, { "h_area_panel", 0 },
+        { "y_smap", 0 }, { "y_boxfill", 0 }, { "y_staire", 0 }, { "smap_", 0 }, { "2D Draw Begin", 0 }, /* the map of a Tartarus floor */
+        { "effect_", HUD_OWN }, { "field icon", HUD_OWN }, { "drawBustup", HUD_SIDE },
+        { "H_Camp", HUD_PAGE }, { "h_camp", HUD_PAGE }, { "Camp", HUD_PAGE }, { "H_NewCamp", HUD_PAGE }, { "H_Config", HUD_PAGE },
+        { "H_FR", HUD_PAGE }, { "H_Fr", HUD_PAGE }, { "psStatus", HUD_PAGE }, { "fcl", HUD_PAGE }, { "mcProc", HUD_PAGE },
+        { "mcWND", HUD_PAGE }, { "op draw", HUD_PAGE }, { "shuffle", HUD_CARD }, { "battle result", HUD_PAGE },
+        { "persona grow", HUD_PAGE }, { "y_LMap", HUD_PAGE }, { "M_Name", HUD_PAGE }, { "Calender", HUD_PAGE }, { "h_DayChg", HUD_PAGE }, { "edsr", HUD_PAGE },
+        { "y_StratumParts", HUD_PAGE }, /* the Terminal and the title of a Tartarus block */
+    };
+    extern KwlnTask *kwlnTaskGetUpdating(void);
+    static const KwlnTask *task;
+    static int sum;
+    static float pivot;
+    static unsigned terminal; /* frame in which the Terminal drew last */
+    const KwlnTask *t = kwlnTaskGetUpdating();
+    if (!t)
+        return 320;
+    if (!strncmp(t->name, "y_StratumParts", 14))
+        terminal = cache_frame;
+    else if (cache_frame - terminal < 2 && (!strncmp(t->name, "2D Draw Begin", 13) || !strncmp(t->name, "y_boxfill", 9)))
+        return HUD_PAGE; /* its floor list and bars are drawn by the tasks that draw the small map on a floor */
+    if (t != task || t->nameSum != sum) {
+        task = t, sum = t->nameSum, pivot = 320;
+        /* the map of a Tartarus floor and other screens are made of sprite tasks (y_tmx_...): those go with their parent */
+        for (int up = 0, found = 0; t && up < 3 && !found; up++, t = *(const KwlnTask *const *)((const char *)t + 0x4c)) {
+            for (unsigned i = 0; i < sizeof place / sizeof *place && !found; i++)
+                if (!strncmp(t->name, place[i].name, strlen(place[i].name)))
+                    pivot = place[i].pivot, found = 1;
+            if (strncmp(t->name, "y_", 2))
+                break;
+        }
+    }
+    return pivot;
+}
+static int left_half; /* the draw shows the left half of its texture only */
+/* A portrait in a menu: one big upright picture. Its pivot is its middle; a side that is cut off at the screen's edge stays there. */
+static int page_portrait(float x0, float x1, float y0, float y1, float *pivot)
+{
+    float w = x1 - x0, h = y1 - y0;
+    if (!render_state[1] || h < 240 || w < 100 || w > 400 || h > 720)
+        return 0;
+    if (left_half && w > 319 && w < 321 && h > 639 && h < 641) /* a persona (H_Maestro_DrawWideTexturedBand) is two halves of */
+        x0 += 320, x1 += 320;                                 /* 320 x 640: the left one goes with the right one */
+    float p = (x0 + x1) / 2, narrow = 1 - HUD_NARROW;
+    if (x1 >= 640 && x1 * HUD_NARROW + p * narrow < 640)
+        p = (640 - x1 * HUD_NARROW) / narrow;
+    if (x0 <= 0 && x0 * HUD_NARROW + p * narrow > 0)
+        p = -x0 * HUD_NARROW / narrow;
+    *pivot = p;
+    return 1;
+}
+static void hud_place_draw(float x0, float x1, float y0, float y1)
+{
+    float pivot = task_pivot();
+    int given = hud_pivot != HUD_TASK && hud_pivot != HUD_PAGE;
+    if (hud_pivot == HUD_PAGE || pivot == HUD_PAGE) {
+        if (given)
+            ;
+        else if (text_pivot != HUD_TASK)
+            pivot = text_pivot;
+        else if (!page_portrait(x0, x1, y0, y1, &pivot))
+            return;
+    }
+    if (given)
+        pivot = hud_pivot;
+    if (pivot == HUD_OWN)
+        pivot = (x0 + x1) / 2;
+    else if (pivot == HUD_SIDE)
+        pivot = x0 + x1 > 660 ? 640 : x0 + x1 < 620 ? 0 : 320;
+    else if (pivot == HUD_CARD) {
+        if (x1 - x0 > 2 * (y1 - y0))
+            return;
+        pivot = (x0 + x1) / 2;
+    }
+    float move = pivot * (1 - HUD_NARROW);
+    if (x0 <= 0 && x1 >= 640 && (x0 * HUD_NARROW + move > 0 || x1 * HUD_NARROW + move < 640))
+        return; /* a fade or filter over the whole picture still covers it */
+    ui_sx = target_sx * HUD_NARROW, ui_x = move * target_sx;
+}
+static void hud_place(float x0, float x1, float y0, float y1) /* the draw's box in the game's 640 x 448 */
+{
+    /* the last alpha-only draw: the copy of the picture that is blended by it (the smoke an enemy comes out of) goes with it */
+    static float mask_box[4], mask_sx, mask_x;
+    ui_sx = target_sx, ui_x = target_x;
+    if (!screen_fixed || rtt_target)
+        return;
+    if ((Raster *)render_state[1] == &display_raster) { /* any other copy of the picture stays on its pixels */
+        if (x0 == mask_box[0] && x1 == mask_box[1] && y0 == mask_box[2] && y1 == mask_box[3] && mask_sx != target_sx) {
+            ui_sx = mask_sx, ui_x = mask_x;
+            ui_su = HUD_NARROW, ui_u = mask_x / DISPLAY_W;
+        }
+        return;
+    }
+    hud_place_draw(x0, x1, y0, y1);
+    if (pixel_mask == 0x00ffffff)
+        mask_box[0] = x0, mask_box[1] = x1, mask_box[2] = y0, mask_box[3] = y1, mask_sx = ui_sx, mask_x = ui_x;
 }
 
 static inline unsigned vertex_colour(const Vertex2D *in)
@@ -686,9 +817,9 @@ static inline unsigned vertex_colour(const Vertex2D *in)
 }
 static inline void put_vertex_pos(GuVertex *out, const Vertex2D *in)
 {
-    out->u = in->u * texture_w;
+    out->u = (in->u * ui_su + ui_u) * texture_w;
     out->v = in->v * texture_h;
-    out->x = in->x * target_sx;
+    out->x = in->x * ui_sx + ui_x;
     out->y = in->y * target_sy;
     out->z = in->z <= 0 ? 0 : in->z >= 65535 ? 65535 : in->z;
 }
@@ -913,8 +1044,8 @@ int p4_texture_tint = 1;
 static float contour_clip_distance(const GuVertex *vertex, int plane)
 {
     switch (plane) {
-    case 0: return vertex->x;
-    case 1: return target_w - vertex->x;
+    case 0: return vertex->x - target_x;
+    case 1: return target_x + target_w - vertex->x;
     case 2: return vertex->y;
     default: return target_h - vertex->y;
     }
@@ -928,7 +1059,7 @@ static void submit_tv_fan(int count, const GuVertex *vertices)
        Clip each triangle before it becomes a mask or is drawn through it. */
     int inside = 1;
     for (int i = 0; i < count; i++)
-        inside &= vertices[i].x >= 0 && vertices[i].x <= target_w &&
+        inside &= vertices[i].x >= target_x && vertices[i].x <= target_x + target_w &&
                   vertices[i].y >= 0 && vertices[i].y <= target_h;
     if (inside) {
         GuVertex *out = sceGuGetMemory(count * sizeof *out);
@@ -980,7 +1111,7 @@ static void tv_ring_points(GuVertex *out, const float (*points)[2], int count, f
     for (int i = 0; i < count; i++) {
         float px = (points[i][0] - points[0][0]) * sx;
         float py = (points[i][1] - points[0][1]) * sy;
-        out[i] = (GuVertex){0, 0, colour, (x + px * cosine + py * sine) * target_sx,
+        out[i] = (GuVertex){0, 0, colour, (x + px * cosine + py * sine) * target_sx + target_x,
                             (y - px * sine + py * cosine) * target_sy, 0};
     }
 }
@@ -1037,8 +1168,8 @@ int p4_draw_tv_ring(const float (*outer)[2], int outer_count, const float (*inne
 
 static void tint_sprite(GuVertex *out, float x, float y, float w, float h, unsigned colour)
 {
-    out[0] = (GuVertex){0, 0, colour, x * target_sx, y * target_sy, 0};
-    out[1] = (GuVertex){texture_w, texture_h, colour, (x + w) * target_sx, (y + h) * target_sy, 0};
+    out[0] = (GuVertex){0, 0, colour, x * target_sx + target_x, y * target_sy, 0};
+    out[1] = (GuVertex){texture_w, texture_h, colour, (x + w) * target_sx + target_x, (y + h) * target_sy, 0};
 }
 
 /* The GS stores the silhouette's texture alpha in the framebuffer before applying a flat tint.
@@ -1286,7 +1417,7 @@ static void front_draw(const GuVertex *v)
         if (v[i].y > br.y) br.y = v[i].y, br.v = v[i].v;
     }
     float du = (br.u - tl.u) / (br.x - tl.x), dv = (br.v - tl.v) / (br.y - tl.y), u0 = tl.u - tl.x * du, v0 = tl.v - tl.y * dv;
-    float x0 = tl.x > 0 ? tl.x : 0, x1 = br.x < SCREEN_W ? br.x : SCREEN_W, y0 = tl.y > 0 ? tl.y : 0, y1 = br.y < SCREEN_H ? br.y : SCREEN_H;
+    float x0 = tl.x > screen_x ? tl.x : screen_x, x1 = br.x < screen_x + SCREEN_W ? br.x : screen_x + SCREEN_W, y0 = tl.y > 0 ? tl.y : 0, y1 = br.y < SCREEN_H ? br.y : SCREEN_H;
     x0 = ceilf(x0), y0 = ceilf(y0), x1 = floorf(x1), y1 = floorf(y1); /* whole pixels, as the pieces below */
     if (mask_live_ok && (sky_state[2] >> 4 & 3) == 1 && tl.x == mask_rect[0] && tl.y == mask_rect[1] && br.x == mask_rect[2] && br.y == mask_rect[3]) {
         /* added by the alpha of the mask just drawn: nothing outside the mask's live box */
@@ -1350,7 +1481,7 @@ static int ui_draw_finish(int prim, int count, GuVertex *out)
     P4FeedbackRect rect;
     if (p4_clear_stripes && !render_state[1] && prim == GU_TRIANGLES && !gs_alpha_fb_only() && !gs_alpha_zb_only() &&
         !sceGuGetStatus(GU_CULL_FACE) && p4_feedback_rect(out, count, &rect) &&
-        rect.corner[0].x == 0 && rect.corner[0].y == 0 && rect.corner[3].x == target_w && rect.corner[3].y == target_h &&
+        rect.corner[0].x == target_x && rect.corner[0].y == 0 && rect.corner[3].x == target_x + target_w && rect.corner[3].y == target_h &&
         out[0].z == (unsigned short)out[0].z) {
         fill_target(out[0].colour, out[0].z);
     } else if (display_front_mode && (Raster *)render_state[1] == &display_raster) {
@@ -1423,8 +1554,8 @@ static int ui_draw_finish(int prim, int count, GuVertex *out)
             } else {
                 sceGuDisable(GU_ALPHA_TEST);
                 if (p4_clear_stripes && !render_state[1] && prim == GU_TRIANGLES && !sceGuGetStatus(GU_CULL_FACE) &&
-                    p4_feedback_rect(out, count, &rect) && rect.corner[0].x == 0 && rect.corner[0].y == 0 &&
-                    rect.corner[3].x == target_w && rect.corner[3].y == target_h && out[0].z == (unsigned short)out[0].z)
+                    p4_feedback_rect(out, count, &rect) && rect.corner[0].x == target_x && rect.corner[0].y == 0 &&
+                    rect.corner[3].x == target_x + target_w && rect.corner[3].y == target_h && out[0].z == (unsigned short)out[0].z)
                     fill_target(out[0].colour, out[0].z);
                 else
                     sceGuDrawArray(prim, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, count, 0, out);
@@ -1609,12 +1740,27 @@ static inline int colour_untouched(void)
     unsigned m = sky_state[2] & 0xff;
     return m && (m >> 6 & 3) == 1 && ((m & 3) == (m >> 2 & 3) || ((m >> 4 & 3) == 2 && !p4_blend_fix));
 }
+static int half_quad; /* the triangle being drawn is half of a picture with these 4 corners: both halves get one place */
 static int draw(int prim, const Vertex2D *vertices, const unsigned short *indices, int count)
 {
     unsigned saved = pixel_mask;
     if (colour_untouched())
         pixel_mask = 0x00ffffff;
+    if (screen_fixed) {
+        float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+        for (int i = 0, n = half_quad ? 4 : count; i < n; i++) {
+            const Vertex2D *v = &vertices[half_quad || !indices ? i : indices[i]];
+            x0 = v->x < x0 ? v->x : x0, x1 = v->x > x1 ? v->x : x1;
+            y0 = v->y < y0 ? v->y : y0, y1 = v->y > y1 ? v->y : y1;
+        }
+        const Vertex2D *v = &vertices[0];
+        left_half = count == 4 && !indices && v[0].u == 0 && v[3].u == 0.5f;
+        hud_place(x0, x1, y0, y1);
+        left_half = 0;
+    } else
+        ui_sx = target_sx, ui_x = target_x;
     int r = draw_masked(prim, vertices, indices, count);
+    ui_su = 1, ui_u = 0;
     pixel_mask = saved;
     return r;
 }
@@ -1655,6 +1801,11 @@ static int p4_ui_quad_body(const P4UiVertex *vertices)
             fallback[i].a = c >> 24;
         }
         return draw(4, fallback, 0, 4);
+    }
+    {
+        float a = vertices[0].u.els.screen.x, b = vertices[3].u.els.screen.x;
+        float c = vertices[0].u.els.screen.y, d = vertices[3].u.els.screen.y;
+        hud_place(a < b ? a : b, a < b ? b : a, c < d ? c : d, c < d ? d : c);
     }
     prof_begin(PROF_2D);
     if (gate_closed)
@@ -1706,7 +1857,7 @@ static int p4_ui_quad_body(const P4UiVertex *vertices)
         out[i].u = v->u.els.u * texture_w;
         out[i].v = v->u.els.v * texture_h;
         out[i].colour = v->u.els.colour;
-        out[i].x = v->u.els.screen.x * target_sx;
+        out[i].x = v->u.els.screen.x * ui_sx + ui_x;
         out[i].y = v->u.els.screen.y * target_sy;
         float z = v->u.els.screen.z;
         out[i].z = z <= 0 ? 0 : z >= 65535 ? 65535 : z;
@@ -1790,7 +1941,7 @@ int p4_ui_colour_grid(const unsigned *colours, int columns, int rows, float widt
             float gy = y * height * target_sy;
             for (int x = 0; x <= GRID_COLUMNS; x++, v++) {
                 v->u = v->v = 0, v->colour = *colours++;
-                v->x = x * width * target_sx, v->y = gy, v->z = gz;
+                v->x = x * width * target_sx + target_x, v->y = gy, v->z = gz;
             }
         }
         /* cells that add nothing (four black corners under an added blend, or alpha 0) are left out: runs of the others */
@@ -1828,7 +1979,10 @@ static int im2d_line(Vertex2D *v, int n, int a, int b)
 static int im2d_triangle(Vertex2D *v, int n, int a, int b, int c)
 {
     unsigned short three[3] = { a, b, c };
-    return draw(3, v, three, 3);
+    half_quad = n == 4;
+    int r = draw(3, v, three, 3);
+    half_quad = 0;
+    return r;
 }
 
 static int im2d_primitive(int prim, Vertex2D *v, int n) { return draw(prim, v, 0, n); }

@@ -7,7 +7,9 @@ The Answer is included, but nobody has tested it on a PSP yet.
 
 ## You need
 - a PSP-2000 or later (64 MB; the PSP-1000 is not supported) with custom firmware, or PPSSPP
-- the disc image as `.iso` (CSO, CHD and 7z must be unpacked first)
+- the disc image as `.iso` (CSO, CHD and 7z must be unpacked first). An undub image (Japanese voices), made from your own USA disc, works
+  too: choose it as the disc image. Everything but voices, music and movies must be the original, or the converter stops. To change a
+  game folder from one image to the other, choose the other image and press "Make what is missing"
 - about 7 GB for the game folder and the temporary files together when both are on one disk (large files are shared, not copied);
   12 GB when they are on two disks; 2 GB for the compiler. The folder for temporary files may be deleted when all is done: a later run,
   also for another background, then unpacks the disc again
@@ -54,6 +56,11 @@ Saves from `mc0` are copied into the PSP's screen once, when it is first opened;
 nothing is copied. Deleting `P3FESPSP` deletes `mc0` too: when you replace the folder on the card, copy `mc0` and `import.txt` to a safe place first
 and back into the new folder afterwards. To update,
 copy only the files that the converter names at its end ("New or changed, copy to ...") over the old ones.
+
+**The picture**: as made, the 3D view is wider than on the PS2 and fills the screen, while the text, the portraits and the battle display keep their
+shape; the panels of menus and shops are spread over the whole width. Films always fill the screen. `--screen 4x3` shows the game in 4:3 with black bars, `--screen stretch` the 4:3
+picture stretched over the whole screen, `--screen wide` goes back. The choice is a small file in the game folder, `screen_4x3.txt` or
+`screen_stretch.txt`; without them the picture is the wide one.
 
 ## Steps of convert.py
 | step | makes | without it |

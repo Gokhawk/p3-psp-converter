@@ -319,6 +319,19 @@ void hyb_clock(void)
                 scePowerGetBusClockFrequencyInt(), rc);
 }
 
+/* Choices of the player: empty or not, a file of that name in the game folder switches it on (convert.py writes them).
+   screen_4x3.txt: everything in the PS2's 4:3 with bars at the sides. screen_stretch.txt: the 4:3 picture drawn over the whole
+   screen. Without them the 3D view is wider and the 2D keeps its shape (im2d.h hud_place). */
+int hyb_screen; /* 0 fixed widescreen, 1 4:3, 2 stretched */
+float hyb_view_wide = 1; /* the main camera's view in 4:3 widths (k_lbox.c, br_root.c) */
+static int option(const char *name)
+{
+    char path[320];
+    SceIoStat st;
+    snprintf(path, sizeof path, "%s%s", base_dir, name);
+    return sceIoGetstat(path, &st) >= 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 0 && argv[0]) {
@@ -353,6 +366,12 @@ int main(int argc, char **argv)
     }
     { void hyb_crash_init(void); hyb_crash_init(); }
     hyb_clock();
+    hyb_screen = option("screen_4x3.txt") ? 1 : option("screen_stretch.txt") ? 2 : 0;
+    /* 1.70, not the whole 480:272 = 1.76: in the scene after the 7 July bosses people walk out of the picture to a point that a
+       full 16:9 view still shows, and stay there (seen in the PC port); the 4% of stretch left over cannot be seen */
+    if (!hyb_screen)
+        hyb_view_wide = 1.70f * 3 / 4;
+    hyb_log("options: screen %s\n", hyb_screen == 1 ? "4:3" : hyb_screen == 2 ? "stretched" : "wide");
     hyb_log("P3FES hybrid: image %08x..%08x (K %08x), free %d KB\n", HYB_IMAGE, HYB_IMAGE + HYB_IMAGE_SIZE, HYB_K,
             (int)sceKernelTotalFreeMemSize() / 1024);
     if ((unsigned)hyb_image != HYB_IMAGE) {

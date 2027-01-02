@@ -82,7 +82,11 @@ def command(v, steps, force=False, status=False):
         c.append('--pc')
     c += music_options(v)
     c += ['--save-screen', 'psp' if v['psp_saves'] else 'game']
+    c += ['--screen', v['screen'] if v['screen'] in SCREENS else 'wide']
     return c + (['--status'] if status else ['--only', ','.join(steps)] + (['--force'] if force else []))
+
+
+SCREENS = {'wide': 'wide', '4x3': '4:3 with black bars', 'stretch': '4:3 stretched'}
 
 
 # --- look: night blue, moon and cyan, all drawn here; pictures of the game only come from the user's disc
@@ -131,9 +135,10 @@ def looks(root):
     s.configure('P3.TEntry', fieldbackground=DEEP, foreground=TEXT, insertcolor=CYAN, bordercolor=LINE, lightcolor=DEEP, darkcolor=DEEP, padding=5,
                 selectbackground=BLUE, selectforeground=TEXT)
     s.map('P3.TEntry', bordercolor=[('focus', CYAN)], lightcolor=[('focus', DEEP)])
-    s.configure('Panel.TCheckbutton', background=PANEL, foreground=TEXT, font=font['text'], indicatorbackground=DEEP, indicatorforeground=CYAN,
-                upperbordercolor=LINE, lowerbordercolor=LINE, focuscolor=PANEL)
-    s.map('Panel.TCheckbutton', background=[('active', PANEL)], foreground=[('active', CYAN)], indicatorbackground=[('active', DEEP)])
+    for box in ('Panel.TCheckbutton', 'Panel.TRadiobutton'):
+        s.configure(box, background=PANEL, foreground=TEXT, font=font['text'], indicatorbackground=DEEP, indicatorforeground=CYAN,
+                    upperbordercolor=LINE, lowerbordercolor=LINE, focuscolor=PANEL)
+        s.map(box, background=[('active', PANEL)], foreground=[('active', CYAN)], indicatorbackground=[('active', DEEP)])
     for name, back, over, fore in (('P3.TButton', mix(PANEL, BLUE, .45), BLUE, TEXT), ('Main.TButton', CYAN, '#b5f2ff', NIGHT), ('Stop.TButton', RED, '#e8354f', TEXT)):
         s.configure(name, background=back, foreground=fore, font=font['bold' if name != 'P3.TButton' else 'text'], padding=(12, 7), borderwidth=1,
                     bordercolor=back, lightcolor=back, darkcolor=back, focuscolor=fore, relief='flat')
@@ -209,6 +214,13 @@ class Window:
         self.v['psp_saves'] = tk.BooleanVar(value=old.get('psp_saves', True))
         ttk.Checkbutton(p, text="The PSP's own save screen (off: the save window of the game)", style='Panel.TCheckbutton',
                         variable=self.v['psp_saves']).grid(row=5, column=0, columnspan=3, sticky='w', pady=(2, 0))
+        size = old.get('screen', 'wide')
+        self.v['screen'] = tk.StringVar(value=size if size in SCREENS else 'wide')
+        row = ttk.Frame(p, style='Panel.TFrame')
+        row.grid(row=6, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        ttk.Label(row, text='Picture:', style='Panel.TLabel').pack(side='left')
+        for k, t in SCREENS.items():
+            ttk.Radiobutton(row, text=t, value=k, style='Panel.TRadiobutton', variable=self.v['screen']).pack(side='left', padx=(10, 0))
 
         m = ttk.Frame(f, padding=12, style='Panel.TFrame')  # the PSP menu
         m.grid(row=0, column=1, sticky='nsew', padx=(12, 0))
@@ -383,7 +395,7 @@ class Window:
             messagebox.showinfo('No disc image', 'Choose the image of your disc first (.iso).')
             return
         p = program_folder(v)
-        if (p / 'EBOOT.PBP').exists() and convert.old_program(p) and not self.same_folder(v):
+        if (p / 'EBOOT.PBP').exists() and convert.old_program(p) and state['program'] != convert.OTHER_DISC and not self.same_folder(v):
             yes = messagebox.askyesnocancel('Older program', 'The program was built by another version of this converter.\n\n'
                                             'Yes: build the current one first (a few minutes)\nNo: go on with the one that is there')
             if yes is None:
@@ -392,7 +404,8 @@ class Window:
                 self.after = self.after_build
                 self.launch(self.build_command(v), v)
                 return
-        build = 'program' in steps and not (p / 'EBOOT.PBP').exists() or 'models' in steps and not (p / 'test_program' / 'EBOOT.PBP').exists()
+        other = state['program'] == convert.OTHER_DISC  # the old program would refuse the new data
+        build = other or 'program' in steps and not (p / 'EBOOT.PBP').exists() or 'models' in steps and not (p / 'test_program' / 'EBOOT.PBP').exists()
         if not build:
             self.start(steps, False)
             return
@@ -803,11 +816,14 @@ class Window:
 def argparse_like(v):
     class A:
         out = Path(v['out'])
+        image = convert.image_of(Path(v['iso'])) if v['iso'] else None
+        elf = convert.iso_program(Path(v['iso'])) if image else None
         program = program_folder(v)
         pc = v['pc']
         background = v['background'] or None
         music, music_start = v['music'] or None, second(v['music_start']) or 0
         save_screen = 'psp' if v['psp_saves'] else 'game'
+        screen = v['screen']
     return A
 
 
