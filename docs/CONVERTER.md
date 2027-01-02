@@ -45,7 +45,8 @@ Copy `P3FESPSP` to `PSP/GAME/` on the memory card.
 With `--pspdev FOLDER` it uses a compiler you have; it must be GCC 15.2.0. A stopped run goes on where it was. A second run makes only
 what is missing or old. Only one run at a time can use a folder for temporary files.
 
-**A newer version of this converter**: unpack it over the old one and keep the folders beside it. The window says when the program was built
+**A newer version of this converter**: unpack it over the old one and keep the folders beside it, then only the program is built. In a new
+place it works too if you choose your old game folder; it then downloads the compiler again. The window says when the program was built
 by another version; "Make what is missing" then offers to build it again. In the terminal run `build_eboot.py` again, then `convert.py`.
 
 **Your saves**: the game uses the save screen of the PSP. Its saves lie in `PSP/SAVEDATA/P3FESPSP...`, like those of other games, up to 16 for

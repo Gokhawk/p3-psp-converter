@@ -356,14 +356,17 @@ def sources_sum():
     return h.hexdigest()
 
 
+def program_sources(folder):
+    """the sources_sum() the program there was built from; '' from before there was a stamp"""
+    try:
+        return (Path(folder) / STAMP).read_text(encoding='utf-8').strip()
+    except OSError:
+        return ''
+
+
 def old_program(folder):
     """was the program there built from other sources than the ones of this converter?"""
-    if not folder or not (Path(folder) / 'EBOOT.PBP').exists():
-        return False
-    try:
-        return (Path(folder) / STAMP).read_text(encoding='utf-8').strip() != sources_sum()
-    except OSError:
-        return True  # from before there was a stamp
+    return bool(folder) and (Path(folder) / 'EBOOT.PBP').exists() and program_sources(folder) != sources_sum()
 
 
 OLD_SAVE = 'oldsave.txt'  # port/hyb_save.c: with this file in the game folder the game's own save window is used
@@ -751,6 +754,8 @@ def fresh(step, state, out, a):
             return OTHER_DISC
         if hashlib.md5((a.program / 'EBOOT.PBP').read_bytes()).hexdigest() != s.get('source'):
             return 'another build'
+    elif step == 'program' and a.program and s.get('sources') != sources_sum():  # a converter unpacked to a new place has no program to compare with
+        return 'old: built by another version of this converter'
     if step == 'program' and a.program:
         if not isinstance(s.get('menu'), str):
             return 'no menu pictures yet'
@@ -921,6 +926,7 @@ def main():
             state[s]['source'] = source_of('data')
         if s == 'program':
             state[s]['source'] = hashlib.md5((a.program / 'EBOOT.PBP').read_bytes()).hexdigest()
+            state[s]['sources'] = program_sources(a.program)
             old = before.get('menu_id')
             state[s].update(menu=j.menu, menu_id=background_id(a.background) if a.background else old if j.menu == before.get('menu') and old else j.menu, music_id=j.music)
         save_state(j.out, state)  # after every step: a run that is stopped goes on where it was
